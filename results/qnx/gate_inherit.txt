@@ -1,0 +1,4 @@
+QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+inheritance on         median    183.2 us  p99    264.3 us  max    510.8 us
+fixed priority         median   5136.4 us  p99   5305.3 us  max   5984.1 us
+PASS: critical request passes the plug

@@ -1,0 +1,110 @@
+# Codelab: find and stop a noisy neighbour on QNX 8.0
+
+Two processes are busy at the same moments. One of them slows your critical
+task through the shared cache. You will find out which one by experiment, then
+limit it without blocking a critical request.
+
+**You need:** an x86-64 Ubuntu 22.04 or 24.04 machine with KVM and 4 or more
+CPUs, about 10 GB of free disk, and a free
+[QNX non-commercial licence](https://www.qnx.com/getqnx). No board is needed.
+
+**Time:** about 30 minutes plus the SDP download.
+
+## 1. Check the host
+
+    ls -l /dev/kvm
+    lscpu -e
+
+`/dev/kvm` must exist. Pure emulation will run the code, but it cannot show
+real cache contention. In `lscpu -e`, CPUs with the same CORE number share one
+physical core. This codelab assumes pairs (0,1) and (2,3).
+
+## 2. Install SDP 8.0
+
+Download *QNX Software Center, Linux Hosts* from your myQNX account, then:
+
+    scripts/setup_qnx.sh ~/Downloads/qnx-setup-*.run /tmp
+
+You type your own login. If a package download times out, run it again: finished
+downloads are cached.
+
+## 3. Build and boot
+
+    scripts/build_qnx.sh /tmp/qnx800
+    scripts/boot_qnx.sh /tmp/qnx800 /tmp/vm
+
+Expected: a `uname -a` line that starts with `QNX` and contains `8.0.0`.
+
+## 4. See priority inheritance beat a busy core
+
+    scripts/on_target.sh ./gate_inherit
+
+A server sits on CPU 1 at priority 10. A plug thread at priority 20 occupies
+that CPU in 5 ms bursts. A client at priority 50 sends the server a message at
+the start of a burst. One run on our target printed:
+
+    inheritance on         median    183.2 us ...
+    fixed priority         median   5136.4 us ...
+
+With inheritance on, the server takes the client's priority and passes the
+plug. With `_NTO_CHF_FIXED_PRIORITY` it waits for the whole burst.
+
+**Try it:** raise the plug above 50 in `qnx/gate_inherit.c`. What happens to
+the first line, and why?
+
+## 5. Blame
+
+    scripts/on_target.sh sh ./experiment.sh /data/ut /data/ut/results.jsonl 1
+
+The script starts a 1 kHz control loop and three clients:
+
+| Client | What it does |
+| --- | --- |
+| camera | asks `store` for 8 MiB copies, which `store` passes to `blk` |
+| logger | asks for 16 KiB copies |
+| planner | uses CPU only, at exactly the same moments as the camera |
+
+Watching load cannot separate the camera from the planner, because they are
+busy together. `undertow blame` holds each client on a random schedule and
+measures the control loop. Each pair of epochs uses opposite choices, so slow
+drift cancels out.
+
+Look for `"guilty":true`. Then look at the `placebo` line, where the camera
+copies almost nothing. Nobody should be blamed there.
+
+## 6. Read the bill
+
+    scripts/on_target.sh ./undertow top 2
+
+(Run this while the experiment is running.) The copying happens inside `blk`,
+which never talks to the camera. The traffic is still billed to the camera:
+`blk` sees that its caller is a `store` thread, and looks up whose request that
+thread is handling. The client and the message format are unchanged.
+
+## 7. Bound
+
+The `bound` line switches the camera's budget on and off in random order.
+Compare `p50` for `off` and `on`, and read the interval in
+`slowdown_removed_p50_pct`. If it includes zero, you have not shown a benefit.
+
+## 8. Make the report
+
+    tools/report.py results.jsonl report.html --env "your target"
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `Cannot find anything in local repository` | The mirror step did not run. Run the setup script again. |
+| `License key is not activated` | `qnxsoftwarecenter_clt -addLicenseKey KEY` |
+| mkqnximage stops about an empty directory | Add `--force` |
+| Host forwarding error from QEMU | Another program uses port 2299 |
+| `syntax error: '(' unexpected` | A function name collides with a QNX shell alias, for example `stop` |
+| `victim is not reporting` | The victim is not running, or another thread at higher priority shares CPU 0 |
+
+## Exercises
+
+1. Change the map size (6th argument of `experiment.sh`). Where does the
+   camera's effect disappear, and how does that compare with your L3 size?
+2. Put the planner on CPU 1, the victim's SMT sibling. Is it still innocent?
+3. Add a fourth client and check the placebo again.
