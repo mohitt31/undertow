@@ -63,6 +63,7 @@ You need an x86-64 Ubuntu machine with `/dev/kvm` and a free QNX licence.
     scripts/setup_qnx.sh qnx-setup-*.run /tmp      # SDP 8.0, your own login
     scripts/build_qnx.sh /tmp/qnx800               # qcc / q++, gcc 12.2
     scripts/boot_qnx.sh /tmp/qnx800 /tmp/vm        # QEMU target
+    TTY=1 scripts/on_target.sh sh ./live.sh        # watch, blame, bound on one screen
     scripts/on_target.sh sh ./experiment.sh /data/ut /data/ut/results.jsonl 1
     scripts/on_target.sh cat results.jsonl > results.jsonl
     tools/report.py results.jsonl report.html --env "your target"

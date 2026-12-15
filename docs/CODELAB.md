@@ -54,6 +54,13 @@ the first line, and why?
 
 ## 5. Blame
 
+See the whole idea on one screen first (about a minute, terminal at least 110
+columns by 26 rows):
+
+    TTY=1 scripts/on_target.sh sh ./live.sh
+
+Then run the full test, which saves its results:
+
     scripts/on_target.sh sh ./experiment.sh /data/ut /data/ut/results.jsonl 1
 
 The script starts a 1 kHz control loop and three clients:

@@ -16,4 +16,4 @@ for _ in $(seq 25); do "$here/scripts/on_target.sh" true 2>/dev/null && break; s
 # One virtual CPU per host CPU, so the CPU map in experiment.sh is real.
 for t in /proc/$Q/task/*; do n=$(cat "$t/comm"); case "$n" in "CPU "*) c=${n#CPU }; taskset -pc "${c%%/*}" "${t##*/}" >/dev/null ;; esac; done
 "$here/scripts/on_target.sh" uname -a
-tar -C "$here" -cf - build-qnx scripts/experiment.sh | ssh -i "$K" -p 2299 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@localhost 'mkdir -p /data/ut && cd /data/ut && tar -xf - && mv build-qnx/* scripts/experiment.sh . && chmod +x gate_* work undertow'
+tar -C "$here" -cf - build-qnx scripts/experiment.sh scripts/live.sh | ssh -i "$K" -p 2299 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@localhost 'mkdir -p /data/ut && cd /data/ut && tar -xf - && mv build-qnx/* scripts/*.sh . && chmod +x gate_* work undertow'

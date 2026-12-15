@@ -1,4 +1,4 @@
-// undertow init | top [sec] | blame [pairs] [epoch_ms] [seed] NAME...
+// undertow init | top [sec] | live [pairs] [epoch_ms] [seed] [MiB/s] NAME... | blame [pairs] [epoch_ms] [seed] NAME...
 //          | bound [blocks] [block_ms] [seed] NAME=MiB/s...   (randomised on/off test)
 // SPDX-License-Identifier: MIT
 #include <algorithm>
@@ -11,7 +11,7 @@ using namespace ut;
 static Shm* S;
 static std::vector<int> g_stopped;
 static void release() { if (!S) return; for (auto& o : S->origin) { o.flags &= ~uint32_t(HOLD_TEST); if (o.pid > 0 && (o.flags & PROCESS)) kill(o.pid, SIGCONT); } S->bound_on = 0; Waker(S).wake(); }
-static void on_signal(int) { release(); _exit(130); }
+static void on_signal(int) { release(); if (write(1, "\033[?25h\n", 7) < 0) {} _exit(130); }
 static int find(const std::string& n) { for (int i = 0; i < MAX_ORIGIN; i++) if (S->origin[i].pid > 0 && n == S->origin[i].name) return i; fprintf(stderr, "no client named %s\n", n.c_str()); exit(2); }
 static double pct(std::vector<float>& x, double q) { if (x.empty()) return NAN; std::sort(x.begin(), x.end()); return x[std::min(x.size() - 1, size_t(q * double(x.size())))]; }
 static std::vector<float> collect(uint64_t h0, uint64_t from) { std::vector<float> r; uint64_t h = S->head.load(std::memory_order_acquire); if (h - h0 > RING / 2) h0 = h - RING / 2; for (; h0 < h; h0++) { auto& s = S->ring[h0 % RING]; if (s.t_ns >= from) r.push_back(s.us); } return r; }
@@ -55,10 +55,11 @@ static int bound_cmd(int blocks, int ms, uint64_t seed, const std::vector<std::p
   printf(",\"slowdown_removed_p50_pct\":[%.3f,%.3f,%.3f],\"slowdown_removed_p99_pct\":[%.3f,%.3f,%.3f]}\n", 100 * std::expm1(a[0]), 100 * std::expm1(a[1]), 100 * std::expm1(a[2]), 100 * std::expm1(c[0]), 100 * std::expm1(c[1]), 100 * std::expm1(c[2]));
   return 0;
 }
+#include "live.hpp"
 int main(int c, char** v) {
   std::string cmd = c > 1 ? v[1] : "";
   if (cmd == "init") { shm_unlink("/undertow"); attach(true); puts("ready"); return 0; }
-  if (cmd != "top" && cmd != "blame" && cmd != "bound" && cmd != "hold") { fprintf(stderr, "usage: undertow init | top [s] | hold NAME S | blame PAIRS EPOCH_MS SEED NAME... | bound BLOCKS BLOCK_MS SEED NAME=MiB/s...\n"); return 2; }
+  if (cmd != "top" && cmd != "blame" && cmd != "bound" && cmd != "hold" && cmd != "live") { fprintf(stderr, "usage: undertow init | top [s] | live PAIRS EPOCH_MS SEED MiB/s NAME... | hold NAME S | blame PAIRS EPOCH_MS SEED NAME... | bound BLOCKS BLOCK_MS SEED NAME=MiB/s...\n"); return 2; }
   S = attach(); signal(SIGINT, on_signal); signal(SIGTERM, on_signal);
   if (cmd == "top") { int n = c > 2 ? atoi(v[2]) : 1; uint64_t b[MAX_ORIGIN]; for (int i = 0; i < MAX_ORIGIN; i++) b[i] = S->origin[i].billed; uint64_t h = S->head; sleep(n); auto x = collect(h, 0);
     printf("victim n=%zu p50=%.1f p99=%.1f us\n%-12s %8s %10s %10s %8s\n", x.size(), pct(x, .5), pct(x, .99), "client", "pid", "MiB/s", "requests", "parked");
@@ -68,6 +69,7 @@ int main(int c, char** v) {
   if (cmd == "hold") { if (c < 4) { fprintf(stderr, "hold NAME SECONDS\n"); return 2; } S->origin[find(v[2])].flags |= HOLD_TEST; sleep(atoi(v[3])); release(); return 0; }
   if (c < 6) { fprintf(stderr, "not enough arguments\n"); return 2; }
   prio(60); int n = atoi(v[2]), ms = atoi(v[3]); uint64_t seed = strtoull(v[4], nullptr, 10); if (n < 2 || ms < 10) { fprintf(stderr, "need at least 2 pairs and 10 ms\n"); return 2; }
+  if (cmd == "live") { double q = atof(v[5]); if (c < 7 || q <= 0) { fprintf(stderr, "live PAIRS EPOCH_MS SEED MiB/s NAME...\n"); return 2; } return live::run(n, ms, seed, q, std::vector<std::string>(v + 6, v + c)); }
   if (cmd == "blame") return blame_cmd(n, ms, seed, std::vector<std::string>(v + 5, v + c));
   std::vector<std::pair<std::string, double>> b; for (int i = 5; i < c; i++) { std::string a = v[i]; auto e = a.find('='); double q = e == std::string::npos ? 0 : atof(a.c_str() + e + 1); if (q <= 0) { fprintf(stderr, "bad budget: %s\n", v[i]); return 2; } b.push_back({a.substr(0, e), q}); }
   return bound_cmd(n, ms, seed, b);
