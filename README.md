@@ -8,6 +8,15 @@ it down. Undertow finds the client responsible by running an experiment, then
 limits that client without blocking critical requests. It runs as ordinary
 QNX 8.0 processes, with no kernel change and no change to client code.
 
+## For judges
+
+| In | Open |
+| --- | --- |
+| 1 minute | **[Browser demo](https://mohitt31.github.io/undertow/)**: guess the culprit, then replay the real QNX session. Nothing to install. |
+| 2 minutes | [How one wrapper does all three jobs](qnx/src/ut.hpp): `Receiver::next` |
+| 5 minutes | [Results of every round](results/qnx/results.jsonl), including what went wrong |
+| 30 minutes | [Codelab](docs/CODELAB.md): reproduce it on your own machine |
+
 ## What it does
 
 All three parts use one mechanism: **holding a client's requests at the first

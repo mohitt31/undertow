@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undertow: who slowed the critical task?</title>
+<meta name="description" content="Replay a real QNX 8.0 session in which Undertow finds and limits the client that slows a critical task.">
+<style>
+:root{color-scheme:dark;--bg:#0e1116;--fg:#e6e9ee;--mut:#98a1ae;--line:#2b333e;--card:#151a21;--am:#d7af5f;--bl:#87afd7;--gr:#87d787;--rd:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:auto;padding:48px 16px 80px}h1{font-size:clamp(32px,6vw,56px);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+h2{font-size:26px;line-height:1.25;margin:64px 0 8px}p{max-width:66ch;margin:8px 0 16px}a{color:var(--bl)}.mut{color:var(--mut);font-size:15px}
+button{font:inherit;font-weight:600;color:var(--fg);background:var(--card);border:1px solid #465161;border-radius:8px;padding:10px 18px;cursor:pointer;min-height:44px}
+button:hover{border-color:var(--am)}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--am);outline-offset:2px}button[aria-pressed=true]{background:var(--am);color:#14110a;border-color:var(--am)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}svg{width:100%;height:auto;display:block}text{fill:var(--fg);font-family:inherit}
+#term{border:1px solid var(--line);border-radius:10px;overflow:hidden;padding:1.2cqw 1cqw;background:#0b0d11}#wrap{container-type:inline-size}
+#scr{margin:0;font-family:"DejaVu Sans Mono",Menlo,Consolas,monospace;font-size:1.46cqw;line-height:1.17;white-space:pre;color:#dee2e8}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--am);height:44px}#say{min-height:3.2em;font-size:18px;font-weight:600;margin:14px 0 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{white-space:nowrap;padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut);font-weight:500;font-size:15px}td:first-child,th:first-child{text-align:left}.scroll{overflow-x:auto}
+code{font-family:"DejaVu Sans Mono",Menlo,monospace;font-size:.88em}
+</style></head><body><main>
+<h1>Your critical task had its CPU the whole time. It was still slow.</h1>
+<p>Three clients share the machine with a 1 kHz control loop. One of them slows it down, without ever taking its CPU. Pick your suspect, then watch Undertow test all three on QNX 8.0.</p>
+
+<h2>1. Who did it?</h2>
+<p class="mut">When each client is busy, over 600 ms. Same schedule code as the recorded run.</p>
+<svg id="act" viewBox="0 0 1000 150" role="img" aria-label="The camera and the planner are busy at exactly the same moments. The logger is busy at other moments."></svg>
+<p>The camera and the planner are busy at exactly the same moments, so a trace or a correlation points at both.</p>
+<div class="row" id="pick"><button data-n="camera">Camera</button><button data-n="logger">Logger</button><button data-n="planner">Planner</button></div>
+<p id="picked" class="mut" aria-live="polite">Choose one to start the replay.</p>
+
+<h2>2. The experiment</h2>
+<p class="mut">Replay of a recorded terminal session on QNX 8.0.0, x86_64, QEMU/KVM. Nothing here runs live in your browser.</p>
+<div id="wrap"><div id="term"><pre id="scr" aria-label="Recorded Undertow screen"></pre></div></div>
+<p id="say" aria-live="polite"></p>
+<div class="row"><button id="play">Play</button><input id="pos" type="range" min="0" step="0.1" aria-label="Position in the recording"><button data-j="blame">Experiment</button><button data-j="verdict">Verdict</button><button data-j="end">Result</button></div>
+
+<h2>3. Does it repeat?</h2>
+<p>Eight rounds, with the workload fixed before the first. Each mark is one round: how much longer the critical task takes when that client runs, with its 95% interval. Squares were blamed.</p>
+<div class="row" id="sc"><button data-s="culprit" aria-pressed="true">Full camera load</button><button data-s="apart" aria-pressed="false">Driver on another core</button><button data-s="placebo" aria-pressed="false">Placebo</button></div>
+<p id="scn" class="mut" aria-live="polite"></p><svg id="fp" role="img"></svg>
+<div class="scroll"><table id="bt"></table></div>
+
+<h2>4. Why it needs QNX</h2>
+<p>Client work reaches a driver as messages, and the kernel tells the server who sent each one. Undertow wraps <code>MsgReceive</code> and simply delays the reply of a held client. That client waits without using CPU, and its code does not change. Work passed on to another server is still billed to the client that asked. Critical requests are never held.</p>
+<div class="row"><a href="https://github.com/mohitt31/undertow">Source code</a><a href="https://github.com/mohitt31/undertow/blob/main/docs/CODELAB.md">Codelab</a><a href="https://github.com/mohitt31/undertow/tree/main/results/qnx">Raw data</a></div>
+<p class="mut">Prototype on a virtual machine. Not safety certified. Averages and percentiles, not worst-case times. Independent project, not endorsed by QNX.</p>
+</main><script>
+const D=/*DATA*/null,$=i=>document.getElementById(i),F=D.frames,E=F[F.length-1][0],M=D.marks;
+// busy(): same function as active() in qnx/src/work.cpp, with the same seeds
+const U=(1n<<64n)-1n,busy=(w,s)=>{let x=((BigInt(w+1)*0x9E3779B97F4A7C15n)&U)^((BigInt(s)*0xD1B54A32D192ED03n)&U);x^=x>>29n;x=(x*0xBF58476D1CE4E5B9n)&U;return x>>63n};
+{let s='';[['Camera',7,'--bl'],['Logger',11,'--mut'],['Planner',7,'--bl']].forEach(([n,q,c],r)=>{const y=r*50;s+=`<text x=0 y=${y+27} font-size=20>${n}</text>`;for(let w=0;w<60;w++)s+=`<rect x=${110+w*14.8} y=${y+6} width=13 height=30 rx=2 fill="var(${busy(w,q)?c:'--card'})"/>`});$('act').innerHTML=s}
+let t=0,on=false,last=0,guess='';
+const say=()=>t<M.blame?'Watching. The critical task has a CPU to itself, yet each job takes about 190 µs or more.':t<M.verdict?'Pausing each client at random and measuring the critical task each time. Watch the estimates settle.':t<M.bound?'Verdict: the camera.'+(guess?(guess=='camera'?' Your pick was right.':` You picked the ${guess}: not proven.`):''):'Now the limit on the camera is switched on and off at random. Green is on. Average job: 189.2 µs without it, 138.3 µs with it.';
+function draw(){let k=0;while(k+1<F.length&&F[k+1][0]<=t)k++;if($('scr').dataset.k!=k){$('scr').innerHTML=F[k].slice(1).map(i=>D.lines[i]).join('\n');$('scr').dataset.k=k}$('pos').value=t;const s=say();if($('say').textContent!=s)$('say').textContent=s;$('play').textContent=on?'Pause':t>=E?'Replay':'Play'}
+function tick(n){if(!on)return;t=Math.min(E,t+(n-last)/1000);last=n;if(t>=E)on=false;draw();requestAnimationFrame(tick)}
+function play(){if(t>=E)t=0;on=true;last=performance.now();requestAnimationFrame(tick)}
+$('pos').max=E;$('pos').oninput=e=>{on=false;t=+e.target.value;draw()};$('play').onclick=()=>{on?(on=false,draw()):play()};
+document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{on=false;t=b.dataset.j=='end'?E:M[b.dataset.j];draw()});
+document.querySelectorAll('#pick button').forEach(b=>b.onclick=()=>{guess=b.dataset.n;document.querySelectorAll('#pick button').forEach(q=>q.setAttribute('aria-pressed',q==b));$('picked').textContent=`You picked the ${guess}. The verdict comes ${Math.round(M.verdict)} seconds into the recording.`;t=0;play();$('wrap').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'})});
+const N={culprit:'The storage driver works for the camera on the CPU that shares a core, and its cache, with the critical task. The camera is blamed every time, the others never.',apart:'Same clients and load, but the driver no longer shares the core. Nobody is blamed.',placebo:'The camera copies almost nothing. It was still blamed in two of eight rounds, at +6% and +7%, just above the 5% threshold.'};
+function forest(k){const B=D.blame[k],lo=-12,hi=83,x=v=>120+(v-lo)/(hi-lo)*860;let y=24,s='';for(const g of[0,20,40,60,80])s+=`<line x1=${x(g)} x2=${x(g)} y1=8 y2=366 stroke="${g?'var(--line)':'#6b7685'}"/><text x=${x(g)} y=388 font-size=17 text-anchor=middle style="fill:var(--mut)">${g?'+'+g+'%':'0'}</text>`;
+ for(const n of['camera','logger','planner']){const r=B[n];s+=`<text x=0 y=${y+50} font-size=21>${n[0].toUpperCase()+n.slice(1)}</text><text x=0 y=${y+74} font-size=17 style="fill:var(--mut)">${r.filter(q=>q[3]).length} of ${r.length}</text>`;r.forEach(([e,a,b,g],i)=>{const c=g?'var(--rd)':'var(--bl)';s+=`<g><title>Round ${i+1}: ${e}% (${a} to ${b})</title><line x1=${x(a)} x2=${x(b)} y1=${y} y2=${y} stroke="${c}" stroke-width=3 /><${g?`rect x=${x(e)-5} y=${y-5} width=10 height=10`:`circle cx=${x(e)} cy=${y} r=5`} fill="${c}"/></g>`;y+=13});y+=18}
+ $('fp').setAttribute('viewBox','0 0 1000 396');$('fp').setAttribute('aria-label',N[k]);$('fp').innerHTML=s;$('scn').textContent=N[k]}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-s]').forEach(q=>q.setAttribute('aria-pressed',q==b));forest(b.dataset.s)});
+$('bt').innerHTML='<tr><th>Limit on the camera<th>Average job, off<th>on<th>Slowdown removed, average<th>p99</tr>'+D.bound.map((b,i)=>`<tr><td>Round ${i+1}<td>${b[0].toFixed(1)} µs<td>${b[1].toFixed(1)} µs<td>${b[2]}%<td>${b[3]}%</tr>`).join('');
+forest('culprit');draw();
+</script></body></html>

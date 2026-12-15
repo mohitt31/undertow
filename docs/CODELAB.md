@@ -1,5 +1,8 @@
 # Codelab: find and stop a noisy neighbour on QNX 8.0
 
+**No QNX machine at hand?** Replay the same session in your
+[browser](https://mohitt31.github.io/undertow/) first.
+
 Two processes are busy at the same moments. One of them slows your critical
 task through the shared cache. You will find out which one by experiment, then
 limit it without blocking a critical request.
@@ -77,7 +80,15 @@ measures the control loop. Each pair of epochs uses opposite choices, so slow
 drift cancels out.
 
 Look for `"guilty":true`. Then look at the `placebo` line, where the camera
-copies almost nothing. Nobody should be blamed there.
+copies almost nothing. Ideally nobody is blamed there. In our eight rounds the
+camera was still blamed twice, at +6% and +7%, so read the size of an effect and
+not only the verdict. The `apart` line moves the driver to another core.
+
+One round on our target printed, shortened:
+
+    "name":"camera","effect_pct":44.3,"lo":39.9,"hi":49.4,"guilty":true
+    "name":"logger","effect_pct":3.2,"lo":0.2,"hi":6.7,"guilty":false
+    "name":"planner","effect_pct":-4.2,"lo":-7.2,"hi":-0.7,"guilty":false
 
 ## 6. Read the bill
 
@@ -91,11 +102,12 @@ thread is handling. The client and the message format are unchanged.
 ## 7. Bound
 
 The `bound` line switches the camera's budget on and off in random order.
-Compare `p50` for `off` and `on`, and read the interval in
-`slowdown_removed_p50_pct`. If it includes zero, you have not shown a benefit.
+Compare `mean` for `off` and `on`, and read the interval in
+`slowdown_removed_mean_pct`. If it includes zero, you have not shown a benefit.
 
 ## 8. Make the report
 
+    scripts/on_target.sh cat results.jsonl > results.jsonl
     tools/report.py results.jsonl report.html --env "your target"
 
 ## Troubleshooting
