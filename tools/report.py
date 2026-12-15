@@ -2,7 +2,7 @@
 """Turn results.jsonl from scripts/experiment.sh into one self-contained HTML page.
 usage: report.py results.jsonl report.html [--env "target description"]
 Standard library only. SPDX-License-Identifier: MIT"""
-import argparse, html, json, statistics as st
+import argparse, html, json
 
 CSS = """:root{color-scheme:light;--bg:#fff;--fg:#191919;--mut:#666;--line:#e3e3e3;--zero:#8a8a8a;--a:#257de0;--b:#f47230;--bad:#dc3c3d}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#191919;--fg:#efefef;--mut:#9c9c9c;--line:#333;--zero:#8a8a8a;--a:#338ced;--b:#e76624;--bad:#eb6263}}
@@ -45,28 +45,32 @@ def blame_rows(recs):
     names = [s["name"] for s in recs[0]["r"]["suspects"]]
     return [(n, [(s["effect_pct"], s["lo"], s["hi"], s["guilty"]) for r in recs for s in r["r"]["suspects"] if s["name"] == n]) for n in names]
 
+SECTIONS = [
+    ("culprit", "Blame", "The storage driver works for the camera on the CPU that shares a core, and its cache, with the critical task."),
+    ("placebo", "Placebo", "Same clients, but the camera copies almost nothing. Nobody should be blamed."),
+    ("apart", "Driver moved to another core", "Same clients and full camera load, but the driver no longer shares the critical task's core."),
+]
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("src"); ap.add_argument("dst"); ap.add_argument("--env", default="not stated"); a = ap.parse_args()
     recs = [json.loads(l) for l in open(a.src) if l.strip()]
-    g = {k: [r for r in recs if r["scenario"] == k] for k in ("culprit", "placebo", "bound")}
-    if not g["culprit"]: raise SystemExit("no culprit runs in " + a.src)
+    of = lambda k: [r for r in recs if r["scenario"] == k]
+    if not of("culprit"): raise SystemExit("no culprit runs in " + a.src)
     out = [f"<h1>Who slowed the critical task?</h1><p class=mut>Undertow report. Target: {html.escape(a.env)}. {len(recs)} experiments.</p>"]
-    maps = sorted({r.get("map_mib", 64) for r in recs})
-    at = lambda k, m: [r for r in g[k] if r.get("map_mib", 64) == m]
-    out.append("<p>Each line below is one randomised experiment: how much longer the critical task's median run takes when that client is free to run. Lines that cross zero show no detectable effect. Red squares were blamed after correcting for testing several clients.</p>")
-    for m in maps:
-        if at("culprit", m): out.append(f"<h2>Blame, critical task reads a {m} MiB map</h2>" + forest(blame_rows(at("culprit", m)), f"Effect of each client, {m} MiB map"))
-        if at("placebo", m): out.append(f"<h2>Placebo, {m} MiB map</h2><p>Same clients, but the camera copies almost nothing. Nobody should be blamed.</p>" + forest(blame_rows(at("placebo", m)), f"Placebo, {m} MiB map"))
-    if g["bound"]:
+    out.append("<p>Each line is one randomised experiment: how much longer the critical task's average job takes when that client is free to run. Lines that cross zero show no detectable effect. Red squares were blamed: the effect holds after correcting for several clients, and the whole interval is above 5%.</p>")
+    for key, title, text in SECTIONS:
+        if of(key): out.append(f"<h2>{title}</h2><p>{text}</p>" + forest(blame_rows(of(key)), title))
+    if of("bound"):
+        ci = lambda v: "{:+.1f}% ({:+.1f} to {:+.1f})".format(*v)
         out.append("<h2>Bound: limit the client that was blamed</h2><p>The limit was switched on and off in random order within pairs of blocks. An interval that includes zero shows no proven benefit.</p>" + table(
-            ["Map", "Run", "p50 off", "p50 on", "Slowdown removed, p50 (95% CI)", "p99 off", "p99 on", "Slowdown removed, p99 (95% CI)", "MiB/s off", "on"],
-            [[f'{r.get("map_mib", 64)} MiB', r["run"], f'{b["off"]["p50"]:.1f} µs', f'{b["on"]["p50"]:.1f} µs', "{:+.1f}% ({:+.1f} to {:+.1f})".format(*b["slowdown_removed_p50_pct"]), f'{b["off"]["p99"]:.1f} µs', f'{b["on"]["p99"]:.1f} µs', "{:+.1f}% ({:+.1f} to {:+.1f})".format(*b["slowdown_removed_p99_pct"]), f'{b["off"]["mib_s"]:.0f}', f'{b["on"]["mib_s"]:.0f}'] for m in maps for r in at("bound", m) for b in [r["r"]]]))
-    pings = [r for k in ("ping_free", "ping_held") for r in recs if r["scenario"] == k]
+            ["Round", "Average off", "on", "Slowdown removed, average (95% CI)", "p99 off", "on", "Slowdown removed, p99 (95% CI)", "MiB/s off", "on"],
+            [[r["run"], f'{b["off"]["mean"]:.1f} µs', f'{b["on"]["mean"]:.1f} µs', ci(b["slowdown_removed_mean_pct"]), f'{b["off"]["p99"]:.1f} µs', f'{b["on"]["p99"]:.1f} µs', ci(b["slowdown_removed_p99_pct"]), f'{b["off"]["mib_s"]:.0f}', f'{b["on"]["mib_s"]:.0f}'] for r in of("bound") for b in [r["r"]]]))
+    pings = of("ping_free") + of("ping_held")
     if pings:
-        out.append("<h2>Critical request through the shared server</h2><p>Reply time of a small high-priority request while the camera runs freely, and while it is held.</p>" + table(["Camera", "Map", "Run", "p50", "p99", "max"], [["free" if r["scenario"] == "ping_free" else "held", f'{r.get("map_mib", 64)} MiB', r["run"]] + [f'{r["r"][k]/1000:.2f} ms' for k in ("p50", "p99", "max")] for r in pings]))
-    allb = [[r["scenario"], f'{r.get("map_mib", 64)} MiB', r["run"], s["name"], f'{s["effect_pct"]:+.2f}', f'{s["lo"]:+.2f} to {s["hi"]:+.2f}', f'{s["p_holm"]:.4f}', "yes" if s["guilty"] else "no", f'{s["mib_s"]:.0f}'] for k in ("culprit", "placebo") for r in g[k] for s in r["r"]["suspects"]]
-    out.append("<details><summary>All blame results as a table</summary>" + table(["Scenario", "Map", "Run", "Client", "Effect %", "95% CI", "Adjusted p", "Blamed", "MiB/s billed"], allb) + "</details>")
-    out.append("<h2>How to read this</h2><p>Effects are averages over the experiment, not worst-case execution times. They hold for this target, workload and placement. A client that is not blamed may still have an effect too small for this many epochs to detect.</p>")
+        out.append("<h2>Critical request through the shared server</h2><p>Reply time of a small high-priority request while the camera runs freely, and while it is held.</p>" + table(["Camera", "Round", "p50", "p99", "max"], [["free" if r["scenario"] == "ping_free" else "held", r["run"]] + [f'{r["r"][k]/1000:.2f} ms' for k in ("p50", "p99", "max")] for r in pings]))
+    allb = [[k, r["run"], s["name"], f'{s["effect_pct"]:+.2f}', f'{s["lo"]:+.2f} to {s["hi"]:+.2f}', f'{s["p_holm"]:.4f}', "yes" if s["guilty"] else "no", f'{s["mib_s"]:.0f}'] for k, _, _ in SECTIONS for r in of(k) for s in r["r"]["suspects"]]
+    out.append("<details><summary>All blame results as a table</summary>" + table(["Scenario", "Round", "Client", "Effect %", "95% CI", "Adjusted p", "Blamed", "MiB/s billed"], allb) + "</details>")
+    out.append("<h2>How to read this</h2><p>Effects are averages over the experiment, not worst-case execution times. They hold for this target, workload and placement. A client that is not blamed may still have an effect too small for this test to detect.</p>")
     open(a.dst, "w").write(f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Undertow report</title><style>{CSS}</style><main>{"".join(out)}</main></html>')
 
 if __name__ == "__main__": main()

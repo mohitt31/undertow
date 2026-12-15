@@ -67,7 +67,7 @@ The script starts a 1 kHz control loop and three clients:
 
 | Client | What it does |
 | --- | --- |
-| camera | asks `store` for 8 MiB copies, which `store` passes to `blk` |
+| camera | asks `store` for 16 MiB copies, which `store` passes to `blk` |
 | logger | asks for 16 KiB copies |
 | planner | uses CPU only, at exactly the same moments as the camera |
 
@@ -111,7 +111,8 @@ Compare `p50` for `off` and `on`, and read the interval in
 
 ## Exercises
 
-1. Change the map size (6th argument of `experiment.sh`). Where does the
-   camera's effect disappear, and how does that compare with your L3 size?
+1. Change the size of the critical task's table in `stack` (`0.25` is 256 KiB).
+   Where does the camera's effect grow or fade, and how does that compare with
+   your L2 cache size?
 2. Put the planner on CPU 1, the victim's SMT sibling. Is it still innocent?
 3. Add a fourth client and check the placebo again.

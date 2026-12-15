@@ -11,4 +11,4 @@ launch client 3 10 camera 16384 4000 7
 launch client 3 10 logger 16 10000 11
 launch spin 3 9 planner 300 4000 7
 sleep 2
-$B/undertow live ${2:-60} 200 ${4:-2026} ${3:-50} camera logger planner
+$B/undertow live ${2:-40} 200 ${4:-2026} ${3:-50} camera logger planner

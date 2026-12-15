@@ -24,17 +24,33 @@ server they reach.**
 Target: QNX 8.0.0 x86_64 under QEMU/KVM, 4 vCPUs, AMD EPYC 7763 host.
 
 <!-- RESULTS -->
-Pilot, one run per map size. The critical task is a 1 kHz loop that reads a map.
+Eight rounds, with the workload fixed before the first one. The critical task is
+a 1 kHz loop over a 256 KiB table. The storage driver works for the camera on
+the CPU that shares a core, and its cache, with the critical task.
 
-| | 4 MiB map (fits in L3) | 64 MiB map (does not) |
-| --- | --- | --- |
-| Effect of the camera (culprit) | **+35.9%** (21.4 to 52.0) | +1.8% (1.0 to 2.6) |
-| Effect of the planner, busy at the same moments | -4.9% (-15.5 to 6.4) | +0.9% (0.1 to 1.7) |
-| Clients blamed | camera only | camera only |
-| Clients blamed in the placebo | none | none |
-| Median slowdown removed by the limit | 26.2% (15.2 to 37.5) | 1.7% (0.6 to 3.1) |
+| | Result |
+| --- | --- |
+| Camera (the real cause) | **blamed in 8 of 8 rounds**, median effect **+51%** (rounds: +38% to +66%) |
+| Planner, busy at the same moments as the camera | blamed in 0 of 8, median -0.5% |
+| Logger | blamed in 0 of 8, median +2.1% |
+| Limiting the camera, average job time | slowdown removed in 8 of 8, median **25%** (rounds: 11% to 31%) |
+| Limiting the camera, p99 job time | slowdown removed in 8 of 8, median **20%** (rounds: 8% to 30%) |
+| Driver moved to another core | nobody blamed in 8 of 8 |
+| Placebo: camera copies almost nothing | nobody blamed in 6 of 8; camera blamed twice, at +6% and +7% |
 
-At 4 MiB the limit did not measurably improve p99: 1.5% (-5.6 to 8.5).
+"Removed" means the 95% interval was above zero in that round. The two placebo
+verdicts are just over the 5% reporting threshold. A likely reason is that even
+tiny requests still wake the driver next to the critical task, but this has not
+been tested. Raw data: [`results.jsonl`](results/qnx/results.jsonl). Charts:
+[`report.html`](results/qnx/report.html).
+
+**What did not work first.** Our earlier workload relied on the L3 cache, which
+other virtual machines on the host also use. A one-round pilot showed +36%, but
+five more rounds averaged about +1% and included false verdicts. We then moved
+the test to a cache that only this machine uses, replaced the median with a
+trimmed mean, and added the 5% threshold. The earlier data is kept in
+[`pilot.jsonl`](results/qnx/pilot.jsonl) and
+[`shared_l3_5rounds.jsonl`](results/qnx/shared_l3_5rounds.jsonl).
 <!-- /RESULTS -->
 
 A server held back by a higher-priority thread still answers a critical client
