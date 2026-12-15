@@ -83,10 +83,10 @@ static int run(int pairs, int ms, uint64_t seed, double budget, const std::vecto
     wk.wake(); uint64_t h0 = S->head, st = now_ns(); w.step++; w.draw(); t += uint64_t(ms) * 1000000; sleep_until(t);
     auto x = collect(h0, st + uint64_t(ms) * 200000);
     if (x.size() < 5) { release(); printf("\033[?25h"); fprintf(stderr, "victim is not reporting\n"); return 1; }
-    y.push_back(std::log(pct(x, 0.5)));
+    y.push_back(std::log(tmean(x)));
     for (int j = 0; j < m; j++) { double a[2] = {0, 0}; int k[2] = {0, 0}; for (size_t i = 0; i < y.size(); i++) { int h = sched[i] >> j & 1; a[h] += y[i]; k[h]++; } if (k[0] && k[1]) w.so_far[size_t(j)] = a[0] / k[0] - a[1] / k[1]; }
   }
-  release(); w.take(); w.held_process.assign(size_t(m), false); w.verdict = undertow::blame(sched, y, m, seed);
+  release(); w.take(); w.held_process.assign(size_t(m), false); w.verdict = undertow::blame(sched, y, m, seed, 4000, 0.05, MIN_EFFECT);
   std::vector<int> bad; for (int j = 0; j < m; j++) if (w.verdict[size_t(j)].guilty && !(S->origin[w.o[size_t(j)]].flags & PROCESS)) bad.push_back(w.o[size_t(j)]);
   for (int i : bad) { auto& a = S->origin[i]; a.budget = int64_t(budget * 1048576.0 / 1000.0); a.balance = a.budget.load(); }
   w.phase = BOUND; w.budget = bad.empty() ? 0 : budget; S->bound_on = !bad.empty(); t = now_ns();

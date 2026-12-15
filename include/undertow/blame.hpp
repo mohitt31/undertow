@@ -34,7 +34,7 @@ struct Verdict {
   double effect = 0;      // log-latency added when the suspect runs freely
   double lo = 0, hi = 0;  // 95% percentile bootstrap over pairs
   double p = 1, p_holm = 1;
-  bool guilty = false;    // Holm-adjusted p <= alpha and effect > 0
+  bool guilty = false;    // Holm-adjusted p <= alpha, effect > 0, lo > min_effect
 };
 
 namespace detail {
@@ -74,12 +74,13 @@ inline std::vector<double> fit(const std::vector<double>& S, const std::vector<d
 }
 }  // namespace detail
 
-// y[e] = log of the victim's median latency in epoch e (washout already dropped).
+// y[e] = log of the victim's average latency in epoch e (washout already dropped).
 // Test: under "suspect j has no effect", y does not depend on bit j, so
 // re-drawing column j leaves d fixed. That gives an exact randomisation p-value
 // (up to Monte Carlo error), provided effects do not leak across epochs.
 inline std::vector<Verdict> blame(const std::vector<Mask>& sched, const std::vector<double>& y,
-                                  int m, std::uint64_t seed, int draws = 4000, double alpha = 0.05) {
+                                  int m, std::uint64_t seed, int draws = 4000, double alpha = 0.05,
+                                  double min_effect = 0) {
   if (sched.size() != y.size() || y.size() % 2 || y.empty()) throw std::invalid_argument("blame");
   const int n = int(y.size() / 2);
   std::vector<double> S(std::size_t(n) * m), d(n);
@@ -117,7 +118,7 @@ inline std::vector<Verdict> blame(const std::vector<Mask>& sched, const std::vec
   for (int r = 0; r < m; ++r) {
     run = std::max(run, std::min(1.0, (m - r) * v[o[r]].p));
     v[o[r]].p_holm = run;
-    v[o[r]].guilty = run <= alpha && v[o[r]].effect > 0;
+    v[o[r]].guilty = run <= alpha && v[o[r]].effect > 0 && v[o[r]].lo > min_effect;
   }
   return v;
 }
